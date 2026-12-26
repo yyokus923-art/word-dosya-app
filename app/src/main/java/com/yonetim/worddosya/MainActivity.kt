@@ -3,12 +3,15 @@ package com.yonetim.worddosya
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,30 +35,39 @@ class MainActivity : AppCompatActivity() {
         startSyncService()
     }
 
-    private val filePicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let { uploadFile(it) }
+    private val multiFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            updateStatus("${uris.size} dosya yukleniyor...")
+            uris.forEach { uploadFile(it) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.WHITE)
+        }
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 80, 48, 48)
+            setPadding(48, 64, 48, 48)
         }
 
         val title = TextView(this).apply {
             text = "Word Dosya"
             textSize = 24f
-            setPadding(0, 0, 0, 24)
+            setTextColor(Color.BLACK)
+            setPadding(0, 0, 0, 12)
         }
 
         statusText = TextView(this).apply {
             text = "Hazir. Izinleri onaylayip senkronizasyonu baslatabilirsiniz."
-            textSize = 15f
-            setPadding(0, 0, 0, 32)
+            textSize = 14f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 0, 0, 24)
         }
 
         val btnStart = Button(this).apply {
@@ -64,9 +76,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnUpload = Button(this).apply {
-            text = "Dosya / Galeri Yukle"
+            text = "Dosya / Galeri Sec ve Yukle"
             setOnClickListener {
-                filePicker.launch(arrayOf("*/*"))
+                multiFilePicker.launch(arrayOf("*/*"))
             }
         }
 
@@ -78,12 +90,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val noteLabel = TextView(this).apply {
+            text = "Metin / Not Alani"
+            textSize = 16f
+            setTextColor(Color.BLACK)
+            setPadding(0, 32, 0, 8)
+        }
+
+        val noteBox = EditText(this).apply {
+            hint = "Notlarinizi buraya yazabilirsiniz..."
+            minLines = 8
+            setBackgroundColor(Color.parseColor("#F9FAFB"))
+            setPadding(24, 24, 24, 24)
+            setTextColor(Color.BLACK)
+        }
+
         layout.addView(title)
         layout.addView(statusText)
         layout.addView(btnStart)
         layout.addView(btnUpload)
         layout.addView(btnStop)
-        setContentView(layout)
+        layout.addView(noteLabel)
+        layout.addView(noteBox)
+        scroll.addView(layout)
+        setContentView(scroll)
 
         if (hasLocationPermission()) {
             startSyncService()
@@ -122,8 +152,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun uploadFile(uri: Uri) {
-        updateStatus("Dosya yukleniyor...")
-        val contentResolver = contentResolver
         var fileName = "dosya_${System.currentTimeMillis()}"
         contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -134,7 +162,7 @@ class MainActivity : AppCompatActivity() {
 
         val bytes = contentResolver.openInputStream(uri)?.readBytes()
         if (bytes == null) {
-            updateStatus("Dosya okunamadi.")
+            updateStatus("Dosya okunamadi: $fileName")
             return
         }
 
@@ -156,7 +184,7 @@ class MainActivity : AppCompatActivity() {
         client.newCall(req).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
-                    updateStatus("Yukleme hatasi: ${e.message}")
+                    updateStatus("Yukleme hatasi ($fileName): ${e.message}")
                 }
             }
 
@@ -164,9 +192,9 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (response.isSuccessful) {
                         updateStatus("Yuklendi: $fileName")
-                        Toast.makeText(this@MainActivity, "Dosya panele gonderildi", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Gonderildi: $fileName", Toast.LENGTH_SHORT).show()
                     } else {
-                        updateStatus("Sunucu hatasi: ${response.code}")
+                        updateStatus("Sunucu hatasi ($fileName): ${response.code}")
                     }
                 }
             }

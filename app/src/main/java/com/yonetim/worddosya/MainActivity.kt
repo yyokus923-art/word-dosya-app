@@ -1,6 +1,9 @@
 package com.yonetim.worddosya
 
 import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -25,6 +28,9 @@ import java.io.IOException
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
+    private lateinit var adminStatusText: TextView
+    private lateinit var dpm: DevicePolicyManager
+    private lateinit var adminComponent: ComponentName
     private val client = OkHttpClient()
     private val apiBase = "https://yonetim-backend.onrender.com"
 
@@ -33,6 +39,13 @@ class MainActivity : AppCompatActivity() {
     ) {
         updateStatus("Izinler islendi. Senkronizasyon servisi baslatiliyor...")
         startSyncService()
+        ensureDeviceAdmin()
+    }
+
+    private val adminLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshAdminStatus()
     }
 
     private val multiFilePicker = registerForActivityResult(
@@ -47,6 +60,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        adminComponent = ComponentName(this, MdmAdminReceiver::class.java)
+
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.WHITE)
         }
@@ -57,9 +73,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "Word Dosya"
+            text = getString(R.string.app_name)
             textSize = 24f
             setTextColor(Color.BLACK)
+            setPadding(0, 0, 0, 12)
+        }
+
+        adminStatusText = TextView(this).apply {
+            textSize = 14f
             setPadding(0, 0, 0, 12)
         }
 
@@ -68,6 +89,11 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             setTextColor(Color.DKGRAY)
             setPadding(0, 0, 0, 24)
+        }
+
+        val btnAdmin = Button(this).apply {
+            text = "Cihaz Yoneticisini (Device Admin) Etkinlestir"
+            setOnClickListener { ensureDeviceAdmin() }
         }
 
         val btnStart = Button(this).apply {
@@ -106,7 +132,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(title)
+        layout.addView(adminStatusText)
         layout.addView(statusText)
+        layout.addView(btnAdmin)
         layout.addView(btnStart)
         layout.addView(btnUpload)
         layout.addView(btnStop)
@@ -115,8 +143,40 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(layout)
         setContentView(scroll)
 
+        refreshAdminStatus()
+
         if (hasLocationPermission()) {
             startSyncService()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshAdminStatus()
+    }
+
+    private fun refreshAdminStatus() {
+        val active = dpm.isAdminActive(adminComponent)
+        adminStatusText.text = if (active) {
+            "Cihaz Yoneticisi: AKTIF (Normal yoldan kaldirma kilitli)"
+        } else {
+            "Cihaz Yoneticisi: PASIF"
+        }
+        adminStatusText.setTextColor(if (active) Color.parseColor("#16A34A") else Color.parseColor("#DC2626"))
+    }
+
+    private fun ensureDeviceAdmin() {
+        if (!dpm.isAdminActive(adminComponent)) {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Uygulamanin yanlislikla kaldirilmasini onlemek ve yonetim paneli baglantisini korumak icin Cihaz Yoneticisi yetkisi gereklidir."
+                )
+            }
+            adminLauncher.launch(intent)
+        } else {
+            Toast.makeText(this, "Cihaz Yoneticisi zaten aktif.", Toast.LENGTH_SHORT).show()
         }
     }
 
